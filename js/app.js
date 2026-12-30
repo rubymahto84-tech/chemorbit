@@ -38,6 +38,10 @@ let unlockedLevels = { class11: 1, class12: 1, jee: 1, neet: 1 };
 
 let feedbacks = [];
 
+// Modal state
+let modalCompound = null;
+let modalView = "bondline";
+
 const levelMeta = [
   { level: 1, title: "Level 1 — Easy", desc: "Basic alkanes, simple names" },
   { level: 2, title: "Level 2 — Medium", desc: "Functional groups & isomers" },
@@ -192,9 +196,10 @@ function renderCards() {
     .map((c, idx) => {
       const svg = drawStructure(c.smiles);
       const isSaved = savedIds.includes(c.iupac);
+      const iupacEsc = c.iupac.replace(/'/g, "\\'");
       return `
-        <div class="card">
-          <button class="save-btn ${isSaved ? "saved" : ""}" onclick="toggleSave('${c.iupac.replace(/'/g, "\\'")}')" title="Save for revision">⭐</button>
+        <div class="card" onclick="openCompoundModal('${iupacEsc}')">
+          <button class="save-btn ${isSaved ? "saved" : ""}" onclick="event.stopPropagation(); toggleSave('${iupacEsc}')" title="Save for revision">⭐</button>
           <div class="structure-box" id="struct-${idx}">${svg}</div>
           <div class="iupac">${c.iupac}</div>
           <div class="common">Common: ${c.common}</div>
@@ -202,9 +207,9 @@ function renderCards() {
           <div class="basic">Formula: ${c.formula || "—"}</div>
           <div class="tag">${c.category}</div>
           <div class="view-toggle">
-            <button class="view-btn active" onclick="changeView(${idx}, 'bondline', '${c.smiles}', '${c.condensed}', '${c.formula}')">Bond-line</button>
-            <button class="view-btn" onclick="changeView(${idx}, 'condensed', '${c.smiles}', '${c.condensed}', '${c.formula}')">Condensed</button>
-            <button class="view-btn" onclick="changeView(${idx}, 'complete', '${c.smiles}', '${c.condensed}', '${c.formula}')">Complete</button>
+            <button class="view-btn active" onclick="event.stopPropagation(); changeView(${idx}, 'bondline', '${c.smiles}', '${c.condensed}', '${c.formula}')">Bond-line</button>
+            <button class="view-btn" onclick="event.stopPropagation(); changeView(${idx}, 'condensed', '${c.smiles}', '${c.condensed}', '${c.formula}')">Condensed</button>
+            <button class="view-btn" onclick="event.stopPropagation(); changeView(${idx}, 'complete', '${c.smiles}', '${c.condensed}', '${c.formula}')">Complete</button>
           </div>
         </div>
       `;
@@ -223,9 +228,10 @@ function renderSaved() {
   savedGrid.innerHTML = savedCompounds
     .map((c, idx) => {
       const svg = drawStructure(c.smiles);
+      const iupacEsc = c.iupac.replace(/'/g, "\\'");
       return `
-        <div class="card">
-          <button class="save-btn saved" onclick="toggleSave('${c.iupac.replace(/'/g, "\\'")}')" title="Remove from saved">⭐</button>
+        <div class="card" onclick="openCompoundModal('${iupacEsc}')">
+          <button class="save-btn saved" onclick="event.stopPropagation(); toggleSave('${iupacEsc}')" title="Remove from saved">⭐</button>
           <div class="structure-box" id="saved-struct-${idx}">${svg}</div>
           <div class="iupac">${c.iupac}</div>
           <div class="common">Common: ${c.common}</div>
@@ -256,6 +262,89 @@ window.changeView = function (idx, style, smiles, condensed, formula) {
   const styleMap = { bondline: 0, condensed: 1, complete: 2 };
   if (buttons[styleMap[style]]) buttons[styleMap[style]].classList.add("active");
 };
+
+// ----- COMPOUND DETAIL MODAL -----
+window.openCompoundModal = function (iupac) {
+  const comp = allCompounds.find((c) => c.iupac === iupac);
+  if (!comp) return;
+  modalCompound = comp;
+  modalView = "bondline";
+  renderCompoundModal();
+  document.getElementById("compound-modal").classList.add("open");
+  document.body.style.overflow = "hidden";
+};
+
+window.closeCompoundModal = function () {
+  document.getElementById("compound-modal").classList.remove("open");
+  document.body.style.overflow = "";
+};
+
+window.switchModalView = function (view) {
+  modalView = view;
+  renderCompoundModal();
+};
+
+function renderCompoundModal() {
+  const c = modalCompound;
+  if (!c) return;
+  const content = document.getElementById("modal-content");
+  const isSaved = savedIds.includes(c.iupac);
+  const iupacEsc = c.iupac.replace(/'/g, "\\'");
+
+  let structHtml = "";
+  if (modalView === "bondline") {
+    structHtml = rdkitReady ? drawStructure(c.smiles, 420, 240) : "<span style='color:#333'>Loading...</span>";
+  } else if (modalView === "condensed") {
+    structHtml = `<div style="font-size:1.3rem; font-weight:bold; color:#111; text-align:center; padding:16px;">${c.condensed}</div>`;
+  } else {
+    structHtml = `<div style="text-align:center; padding:16px;"><div style="font-size:1.5rem; font-weight:bold; color:#111;">${c.formula}</div><div style="font-size:0.85rem; color:#444; margin-top:8px;">(Complete molecular formula)</div></div>`;
+  }
+
+  content.innerHTML = `
+    <div class="modal-header">
+      <div class="modal-iupac">${c.iupac}</div>
+      <div class="modal-common">Common: ${c.common}</div>
+    </div>
+    <div class="modal-structure-box">${structHtml}</div>
+    <div class="modal-view-btns">
+      <button class="view-btn ${modalView === "bondline" ? "active" : ""}" onclick="switchModalView('bondline')">Bond-line</button>
+      <button class="view-btn ${modalView === "condensed" ? "active" : ""}" onclick="switchModalView('condensed')">Condensed</button>
+      <button class="view-btn ${modalView === "complete" ? "active" : ""}" onclick="switchModalView('complete')">Complete Formula</button>
+    </div>
+
+    <div class="modal-info-grid">
+      <div class="modal-info-card">
+        <span class="modal-info-label">Type</span>
+        <span class="modal-info-value">${c.basic}</span>
+      </div>
+      <div class="modal-info-card">
+        <span class="modal-info-label">Formula</span>
+        <span class="modal-info-value">${c.formula || "—"}</span>
+      </div>
+      <div class="modal-info-card">
+        <span class="modal-info-label">Molar Mass</span>
+        <span class="modal-info-value">${c.molarMass || "—"}</span>
+      </div>
+    </div>
+
+    <div class="modal-section">
+      <div class="modal-section-label">🌍 Daily Life / Uses</div>
+      <div class="modal-section-text">${c.uses || "Is compound ki uses ki jankari jald hi add hogi."}</div>
+    </div>
+
+    <div class="modal-section exam">
+      <div class="modal-section-label">🎯 Exam Point (JEE/NEET)</div>
+      <div class="modal-section-text">${c.examPoint || "Exam point jald hi add hoga."}</div>
+    </div>
+
+    <div class="modal-actions">
+      <button class="modal-save-btn ${isSaved ? "saved" : ""}" onclick="toggleSave('${iupacEsc}'); renderCompoundModal();">
+        ${isSaved ? "⭐ Saved (Remove)" : "⭐ Save for Revision"}
+      </button>
+      <button class="modal-close-full" onclick="closeCompoundModal()">Close</button>
+    </div>
+  `;
+}
 
 // ----- LEVEL QUIZ -----
 window.selectLevelCategory = function (cat) {
@@ -558,7 +647,7 @@ function initSeriesSection() {
   `).join("");
 }
 
-// ----- EXPANDED BUILDER -----
+// ----- BUILDER -----
 function initBuilder() {
   const carbonBtns = [];
   for (let i = 1; i <= 20; i++) {
@@ -632,7 +721,8 @@ window.clearChain = function () {
   builderViewMode = "bondline";
   document.querySelectorAll(".builder-box .group-btn").forEach((b) => b.classList.remove("active"));
   document.querySelectorAll(".builder-view-toggle .view-btn").forEach((b) => b.classList.remove("active"));
-  document.querySelectorAll(".builder-view-toggle .view-btn")[0].classList.add("active");
+  const buttons = document.querySelectorAll(".builder-view-toggle .view-btn");
+  if (buttons[0]) buttons[0].classList.add("active");
   renderBuilder();
 };
 
@@ -646,12 +736,11 @@ window.switchBuilderView = function (mode) {
 };
 
 function buildBuilderData(carbon, func, subst) {
-  // Returns { smiles, iupac, common, formula, condensed }
   if (!carbon) return null;
 
   const root = rootNames[carbon] || `C${carbon}`;
 
-  // --- SMILES ---
+  // SMILES
   let chain = "";
   for (let i = 0; i < carbon; i++) chain += "C";
 
@@ -685,7 +774,7 @@ function buildBuilderData(carbon, func, subst) {
   else if (func === "bromo") finalSmiles += "Br";
   else if (func === "nitro") finalSmiles += "[N+](=O)[O-]";
 
-  // --- IUPAC ---
+  // IUPAC
   const subPos = carbon >= 2 ? 2 : 1;
   let prefix = "";
   if (subst) prefix = `${subPos}-${subst}`;
@@ -711,7 +800,7 @@ function buildBuilderData(carbon, func, subst) {
     else iupac = `${root}${suffix}`;
   }
 
-  // --- COMMON NAME ---
+  // Common Name
   const commonAlkanes = {
     1: "methane", 2: "ethane", 3: "propane", 4: "butane", 5: "pentane",
     6: "hexane", 7: "heptane", 8: "octane", 9: "nonane", 10: "decane"
@@ -725,16 +814,13 @@ function buildBuilderData(carbon, func, subst) {
   else if (func === "nitrile") commonName = `${root}yl cyanide`;
   if (subst) commonName = `${subst} ${commonName}`;
 
-  // --- CONDENSED ---
+  // Condensed
   let condensed = "";
   for (let i = 0; i < carbon; i++) {
     condensed += i === 0 ? "CH3" : (i === carbon - 1 ? "CH3" : "CH2");
     if (i < carbon - 1) condensed += "–";
   }
-  if (subst) {
-    // Simple representation
-    condensed = `${subst}–${condensed}`;
-  }
+  if (subst) condensed = `${subst}–${condensed}`;
   if (func === "ol") condensed += "–OH";
   else if (func === "al") condensed += "–CHO";
   else if (func === "one") condensed += "–CO–";
@@ -745,12 +831,10 @@ function buildBuilderData(carbon, func, subst) {
   else if (func === "bromo") condensed += "–Br";
   else if (func === "nitro") condensed += "–NO2";
 
-  // --- FORMULA (approx) ---
-  const baseFormula = commonAlkanes[carbon] ? `C${carbon}H${2 * carbon + 2}` : `C${carbon}`;
-  let formula = baseFormula;
+  // Formula
+  let formula = `C${carbon}H${2 * carbon + 2}`;
   if (func === "ol") formula = `C${carbon}H${2 * carbon + 2}O`;
-  else if (func === "al") formula = `C${carbon}H${2 * carbon}O`;
-  else if (func === "one") formula = `C${carbon}H${2 * carbon}O`;
+  else if (func === "al" || func === "one") formula = `C${carbon}H${2 * carbon}O`;
   else if (func === "oic acid") formula = `C${carbon}H${2 * carbon}O2`;
   else if (func === "amine") formula = `C${carbon}H${2 * carbon + 3}N`;
   else if (func === "nitrile") formula = `C${carbon}H${2 * carbon - 1}N`;
@@ -1071,76 +1155,3 @@ document.getElementById("filters").addEventListener("click", (e) => {
 });
 
 initRDKit();
-// Mobile nav toggle
-window.toggleMobileNav = function () {
-  const nav = document.getElementById("main-nav");
-  if (nav) nav.classList.toggle("open");
-};
-
-// Nav button click par mobile menu band karo
-document.querySelectorAll(".nav-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const nav = document.getElementById("main-nav");
-    if (nav) nav.classList.remove("open");
-  });
-});
-// ===== THEME SWITCHER =====
-window.toggleThemeMenu = function () {
-  const menu = document.getElementById("theme-menu");
-  if (menu) menu.classList.toggle("open");
-};
-
-window.setTheme = function (theme) {
-  if (theme === "neon") document.body.removeAttribute("data-theme");
-  else document.body.setAttribute("data-theme", theme);
-
-  if (typeof userKey === "function" && typeof getCurrentUser === "function" && getCurrentUser()) {
-    localStorage.setItem(userKey("theme"), theme);
-  } else {
-    localStorage.setItem("theme", theme);
-  }
-
-  document.querySelectorAll(".theme-option").forEach((b) => {
-    b.classList.toggle("active", b.dataset.theme === theme);
-  });
-
-  const menu = document.getElementById("theme-menu");
-  if (menu) menu.classList.remove("open");
-};
-
-function loadUserTheme() {
-  let theme = "neon";
-  if (typeof userKey === "function" && typeof getCurrentUser === "function" && getCurrentUser()) {
-    theme = localStorage.getItem(userKey("theme")) || "neon";
-  } else {
-    theme = localStorage.getItem("theme") || "neon";
-  }
-  if (theme === "neon") document.body.removeAttribute("data-theme");
-  else document.body.setAttribute("data-theme", theme);
-  document.querySelectorAll(".theme-option").forEach((b) => {
-    b.classList.toggle("active", b.dataset.theme === theme);
-  });
-}
-
-document.addEventListener("click", (e) => {
-  const menu = document.getElementById("theme-menu");
-  const btn = document.querySelector(".theme-btn");
-  if (!menu) return;
-  if (!menu.contains(e.target) && btn && !btn.contains(e.target)) {
-    menu.classList.remove("open");
-  }
-});
-
-window.toggleMobileNav = function () {
-  const nav = document.getElementById("main-nav");
-  if (nav) nav.classList.toggle("open");
-};
-
-document.querySelectorAll(".nav-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const nav = document.getElementById("main-nav");
-    if (nav) nav.classList.remove("open");
-  });
-});
-
-loadUserTheme();
