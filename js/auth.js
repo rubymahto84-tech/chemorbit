@@ -1,52 +1,70 @@
-// ----- AUTH SYSTEM (localStorage based) -----
-const USERS_KEY = "chemorbit_users";
+// ===== FIREBASE AUTH + FIRESTORE =====
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+  getAuth,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {
+  getFirestore,
+  doc,
+  setDoc,
+  getDoc
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBU6QuZOkEnxMeWCb1sTkBQkeDgS6r4uY",
+  authDomain: "chemorbit.firebaseapp.com",
+  projectId: "chemorbit",
+  storageBucket: "chemorbit.firebasestorage.app",
+  messagingSenderId: "247881013618",
+  appId: "1:247881013618:web:3ffcf797d507a41ceb65eb",
+  measurementId: "G-YBLR983L7D"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+// Global exports for app.js
+window.firebaseAuth = auth;
+window.firebaseDb = db;
+window.firebaseDoc = doc;
+window.firebaseSetDoc = setDoc;
+window.firebaseGetDoc = getDoc;
+
 const CURRENT_USER_KEY = "chemorbit_current_user";
-
-function getUsers() {
-  return JSON.parse(localStorage.getItem(USERS_KEY) || "{}");
-}
-
-function saveUsers(users) {
-  localStorage.setItem(USERS_KEY, JSON.stringify(users));
-}
 
 function getCurrentUser() {
   return localStorage.getItem(CURRENT_USER_KEY);
 }
+window.getCurrentUser = getCurrentUser;
 
 function setCurrentUser(username) {
   localStorage.setItem(CURRENT_USER_KEY, username);
 }
+window.setCurrentUser = setCurrentUser;
 
 function clearCurrentUser() {
   localStorage.removeItem(CURRENT_USER_KEY);
 }
+window.clearCurrentUser = clearCurrentUser;
 
-// Simple hash (real security nahi, sirf plaintext avoid karne ke liye)
-function simpleHash(str) {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    const char = str.charCodeAt(i);
-    hash = (hash << 5) - hash + char;
-    hash = hash & hash;
-  }
-  return "h" + Math.abs(hash).toString(36);
-}
-
-// Per-user data keys
 function userKey(base) {
   const user = getCurrentUser();
   return user ? `${base}_${user}` : base;
 }
+window.userKey = userKey;
 
-// Signup
-window.signupUser = function () {
+// Signup with Firebase Auth
+window.signupUser = async function () {
   const name = document.getElementById("signup-name").value.trim();
   const contact = document.getElementById("signup-contact").value.trim();
   const username = document.getElementById("signup-username").value.trim().toLowerCase();
   const password = document.getElementById("signup-password").value;
   const errorEl = document.getElementById("signup-error");
-
   errorEl.textContent = "";
 
   if (!name || !contact || !username || !password) {
@@ -57,37 +75,42 @@ window.signupUser = function () {
     errorEl.textContent = "Username kam se kam 3 letters ka ho.";
     return;
   }
-  if (password.length < 4) {
-    errorEl.textContent = "Password kam se kam 4 characters ka ho.";
+  if (password.length < 6) {
+    errorEl.textContent = "Password kam se kam 6 characters ka ho.";
     return;
   }
 
-  const users = getUsers();
-  if (users[username]) {
-    errorEl.textContent = "Ye username already exist karta hai. Dusra choose karo.";
-    return;
+  try {
+    const email = `${username}@chemorbit.app`;
+    const userCred = await createUserWithEmailAndPassword(auth, email, password);
+    const uid = userCred.user.uid;
+
+    await setDoc(doc(db, "users", uid), {
+      name,
+      contact,
+      username,
+      email,
+      createdAt: new Date().toISOString()
+    });
+
+    setCurrentUser(username);
+    showApp();
+    showAuthMessage("Account ban gaya! Swagat hai, " + name + " 🎉");
+  } catch (err) {
+    console.error(err);
+    if (err.code === "auth/email-already-in-use") {
+      errorEl.textContent = "Ye username already exist karta hai. Dusra choose karo.";
+    } else {
+      errorEl.textContent = "Signup error: " + err.message;
+    }
   }
-
-  users[username] = {
-    name,
-    contact,
-    passwordHash: simpleHash(password),
-    createdAt: new Date().toISOString()
-  };
-  saveUsers(users);
-
-  // Auto login after signup
-  setCurrentUser(username);
-  showApp();
-  showAuthMessage("Account ban gaya! Swagat hai, " + name + " 🎉");
 };
 
-// Login
-window.loginUser = function () {
+// Login with Firebase Auth
+window.loginUser = async function () {
   const username = document.getElementById("login-username").value.trim().toLowerCase();
   const password = document.getElementById("login-password").value;
   const errorEl = document.getElementById("login-error");
-
   errorEl.textContent = "";
 
   if (!username || !password) {
@@ -95,35 +118,37 @@ window.loginUser = function () {
     return;
   }
 
-  const users = getUsers();
-  const user = users[username];
+  try {
+    const email = `${username}@chemorbit.app`;
+    const userCred = await signInWithEmailAndPassword(auth, email, password);
+    const uid = userCred.user.uid;
 
-  if (!user) {
-    errorEl.textContent = "Ye username exist nahi karta. Pehle signup karo.";
-    return;
-  }
-  if (user.passwordHash !== simpleHash(password)) {
-    errorEl.textContent = "Password galat hai. Dobara try karo.";
-    return;
-  }
+    const userDoc = await getDoc(doc(db, "users", uid));
+    let name = username;
+    if (userDoc.exists()) {
+      name = userDoc.data().name || username;
+    }
 
-  setCurrentUser(username);
-  showApp();
-  showAuthMessage("Wapas swagat hai, " + user.name + "! 🎉 Aapka data load ho gaya.");
+    setCurrentUser(username);
+    showApp();
+    showAuthMessage("Wapas swagat hai, " + name + "! 🎉 Aapka data load ho gaya.");
+  } catch (err) {
+    console.error(err);
+    errorEl.textContent = "Username ya password galat hai.";
+  }
 };
 
-// Logout
-window.logoutUser = function () {
+window.logoutUser = async function () {
   if (!confirm("Log out karna hai? Aapka saved data safe rahega, dobara login karke wapas milega.")) return;
+  try {
+    await signOut(auth);
+  } catch (e) {}
   clearCurrentUser();
   showAuthScreen();
 };
 
-// Switch between login and signup tabs
 window.switchAuthTab = function (tab) {
-  document.querySelectorAll(".auth-tab").forEach((b) => {
-    b.classList.toggle("active", b.dataset.tab === tab);
-  });
+  document.querySelectorAll(".auth-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   document.getElementById("login-form").style.display = tab === "login" ? "flex" : "none";
   document.getElementById("signup-form").style.display = tab === "signup" ? "flex" : "none";
   document.getElementById("login-error").textContent = "";
@@ -139,16 +164,11 @@ function showAuthScreen() {
 function showApp() {
   document.getElementById("auth-screen").style.display = "none";
   document.getElementById("app-root").style.display = "block";
-
   const username = getCurrentUser();
-  const users = getUsers();
-  const user = users[username];
   const userInfoEl = document.getElementById("current-user-info");
-  if (userInfoEl && user) {
-    userInfoEl.innerHTML = `👤 <strong>${user.name}</strong> <span class="user-username">@${username}</span>`;
+  if (userInfoEl) {
+    userInfoEl.innerHTML = `👤 <strong>${username}</strong>`;
   }
-
-  // Reload all user-specific data
   if (typeof reloadUserData === "function") reloadUserData();
 }
 
@@ -160,13 +180,12 @@ function showAuthMessage(msg) {
   setTimeout(() => { el.style.display = "none"; }, 4000);
 }
 
-// Initialize auth on page load
-window.addEventListener("DOMContentLoaded", () => {
+onAuthStateChanged(auth, (user) => {
   const currentUser = getCurrentUser();
-  const users = getUsers();
-  if (currentUser && users[currentUser]) {
+  if (user && currentUser) {
     showApp();
   } else {
+    clearCurrentUser();
     showAuthScreen();
   }
 });
